@@ -4,7 +4,9 @@ from openpyxl import load_workbook
 
 from csa.model import Group, Item, Week
 
+GRONSAKER = "Grönsaker"
 MEJERI = "Mejeri"
+NOTKOTT = "Nötkött"
 PLANTOR = "Små Plantor"
 
 
