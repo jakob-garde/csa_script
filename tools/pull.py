@@ -9,6 +9,7 @@ docs.google.com URL or a bare spreadsheet id to export a different sheet.
     python3 pull.py SHEET_URL_OR_ID DEV_CSA_lista.xlsx
 """
 
+import os
 import sys
 from pathlib import Path
 from urllib.error import URLError
@@ -20,8 +21,22 @@ DEFAULT_OUT = "DEV_CSA_lista.xlsx"
 _ID_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
 
 
+def _default_address():
+    env_url = os.environ.get("CSA_SHEET_URL", "").strip()
+    if env_url:
+        return env_url
+    sheet_file = os.environ.get("CSA_SHEET_FILE", "").strip()
+    if sheet_file:
+        path = Path(sheet_file)
+        if path.is_file():
+            lines = path.read_text(encoding="utf-8").splitlines()
+            if lines and lines[0].strip():
+                return lines[0].strip()
+    return DEFAULT_SHEET
+
+
 def main(argv):
-    address = argv[1] if len(argv) > 1 else DEFAULT_SHEET
+    address = argv[1] if len(argv) > 1 and argv[1].strip() else _default_address()
     destination = Path(argv[2] if len(argv) > 2 else DEFAULT_OUT)
     try:
         url = export_url(address)

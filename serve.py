@@ -106,24 +106,15 @@ def make_pull_fn(checkout: Path, store: Store):
         py = checkout / "venv" / "bin" / "python3"
         executable = str(py) if py.is_file() else sys.executable
         completed = subprocess.run(
-            [executable, str(checkout / "tools" / "pull.py"), "--dest", str(xlsx)],
+            [executable, str(checkout / "tools" / "pull.py"), "", str(xlsx)],
             cwd=checkout,
             capture_output=True,
             text=True,
             timeout=PULL_TIMEOUT,
         )
         if completed.returncode != 0:
-            # Fallback to positional arg form supported by tools/pull.py
-            completed = subprocess.run(
-                [executable, str(checkout / "tools" / "pull.py")],
-                cwd=checkout,
-                capture_output=True,
-                text=True,
-                timeout=PULL_TIMEOUT,
-            )
-            if completed.returncode != 0:
-                detail = (completed.stderr or completed.stdout or "Pull failed.").strip()
-                raise RuntimeError(detail)
+            detail = (completed.stderr or completed.stdout or "Pull failed.").strip()
+            raise RuntimeError(detail)
         store.import_xlsx(xlsx, archive_existing=True)
         return f"Pulled and imported {xlsx.name}."
     return _pull
