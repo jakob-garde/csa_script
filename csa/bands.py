@@ -20,10 +20,10 @@ BANDS = (
 
 # Prototype 4-band layout driven by signalling header rows in column A.
 SECTION_HEADERS = (
-    ("veggies", "Veggies", GRONSAKER),
-    ("dairy", "Dairy", MEJERI),
-    ("meat", "Meat", NOTKOTT),
-    ("plants", "Plants", PLANTOR),
+    ("veggies", "Grönsaker", GRONSAKER),
+    ("dairy", "Mejeri", MEJERI),
+    ("meat", "Kött", NOTKOTT),
+    ("plants", "Små Plantor", PLANTOR),
 )
 
 _HEADER_LOOKUP = {header.lower(): (key, label) for key, label, header in SECTION_HEADERS}
@@ -77,7 +77,7 @@ def split_sections(items):
             current = _ensure(*matched)
             continue
         if current is None:
-            current = _ensure("veggies", "Veggies")
+            current = _ensure("veggies", "Grönsaker")
         if is_empty_row_data(item):
             current["notices"].append(item.name)
         else:

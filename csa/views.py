@@ -486,7 +486,7 @@ def _format_note_cell(cell: dict) -> str:
 def render_member_index(eff, is_farm: bool = False) -> str:
     parts = [
         '<div class="wrap">',
-        f'<h1>This week</h1>',
+        f'<h1>Denna Vecka</h1>',
         f'<p class="muted">Updated: {_e(eff.pulled_at)}</p>',
     ]
     for group in eff.groups:
@@ -505,7 +505,7 @@ def render_member_index(eff, is_farm: bool = False) -> str:
             f'</div>'
         )
     parts.append("</div>")
-    return _shell("This week", "\n".join(parts), _member_nav(is_farm))
+    return _shell("Denna Vecka", "\n".join(parts), _member_nav(is_farm))
 
 
 def render_member_group(eff, group_slug: str, is_farm: bool = False) -> str | None:
@@ -547,14 +547,14 @@ def render_member_family(eff, fam: dict, is_farm: bool = False) -> str:
         parts.append(f'<p style="white-space:pre-wrap">{_e(fam["note"])}</p>')
     for sec in fam["sections"]:
         parts.append(f'<h2>{_e(sec["label"])}</h2>')
-        parts.append('<table class="data"><thead><tr><th>Item</th><th class="num">Antal</th><th style="min-width:7rem">Text</th></tr></thead><tbody>')
+        parts.append('<table class="data"><tbody>')
         for row in sec["rows"]:
             cls = ' class="edited-row"' if row["edited"] else ""
             parts.append(
                 f'<tr{cls}>'
                 f'<td style="white-space:pre-wrap">{_e(row["name"])}</td>'
                 f'<td class="num">{_format_amount_cell(row)}</td>'
-                f'<td>{_format_note_cell(row)}</td>'
+                f'<td style="min-width:7rem">{_format_note_cell(row)}</td>'
                 f'</tr>'
             )
         parts.append("</tbody></table>")

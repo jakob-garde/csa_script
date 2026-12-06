@@ -316,7 +316,7 @@ class EffectiveWeek:
                         "name": item["name"],
                         "slug": item["slug"],
                         "band_key": bkey,
-                        "band_label": sec["label"],
+                        "band_label": _BAND_LABELS.get(bkey, sec["label"]),
                     })
         catalog = []
         for bkey in _BAND_ORDER:
@@ -469,7 +469,7 @@ class EffectiveWeek:
                 })
             sections_out.append({
                 "key": sec["key"],
-                "label": sec["label"],
+                "label": _BAND_LABELS.get(sec["key"], sec["label"]),
                 "notices": sec["notices"],
                 "items": items_out,
             })
@@ -502,9 +502,9 @@ class EffectiveWeek:
                 if c["amount"] or c["base_amount"] or c["note"] or c["base_note"] or c["edited"]:
                     ordered_rows.append(row)
             if ordered_rows:
-                ordered_sections.append({"key": sec["key"], "label": sec["label"], "rows": ordered_rows})
+                ordered_sections.append({"key": sec["key"], "label": _BAND_LABELS.get(sec["key"], sec["label"]), "rows": ordered_rows})
             if blank_rows:
-                blank_sections.append({"key": sec["key"], "label": sec["label"], "rows": blank_rows})
+                blank_sections.append({"key": sec["key"], "label": _BAND_LABELS.get(sec["key"], sec["label"]), "rows": blank_rows})
         return {
             "group_slug": group["slug"],
             "group_heading": group["heading"],
@@ -564,7 +564,7 @@ class EffectiveWeek:
                         "base_total": fmt_total(gb, zero_blank=True),
                         "changed": abs(ge - gb) > 1e-9,
                     })
-                sections.append({"key": sec["key"], "label": sec["label"], "rows": rows})
+                sections.append({"key": sec["key"], "label": _BAND_LABELS.get(sec["key"], sec["label"]), "rows": rows})
             pages.append({
                 "group_slug": group["slug"],
                 "group_heading": group["heading"],
