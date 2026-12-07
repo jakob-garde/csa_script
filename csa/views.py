@@ -271,6 +271,139 @@ body.show-all .empty-hint { display: none; }
 }
 .err-msg { color: var(--danger); font-size: 0.9rem; margin-bottom: 0.5rem; }
 
+/* App state segmented menu & dialog */
+.state-menu {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg);
+}
+.state-btn {
+  border: none;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--ink);
+  padding: 0.4rem 0.85rem;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.state-btn:last-child { border-right: none; }
+.state-btn:hover:not(.active) { background: var(--accent-bg); }
+.state-btn.active {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  cursor: default;
+}
+.state-btn.active[data-state="waiting"] { background: #6b7280; }
+.state-btn.active[data-state="open"] { background: #2d5a3d; }
+.state-btn.active[data-state="locked"] { background: #9a5b13; }
+dialog.modal {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1.1rem 1.25rem;
+  max-width: 440px;
+  width: calc(100% - 2rem);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.18);
+}
+dialog.modal::backdrop { background: rgba(0,0,0,0.35); }
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  margin-top: 1rem;
+}
+.msg-field { margin-bottom: 0.65rem; }
+.msg-field label { display: block; font-weight: 600; font-size: 0.88rem; margin-bottom: 0.2rem; }
+.msg-field textarea {
+  width: 100%;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font: inherit;
+  font-size: 0.9rem;
+  min-height: 3.4rem;
+  resize: vertical;
+}
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.55rem;
+  margin-top: 0.65rem;
+}
+.stat-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 0.45rem 0.65rem;
+  font-size: 0.86rem;
+}
+.stat-box strong { display: block; margin-bottom: 0.15rem; font-size: 0.82rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.02em; }
+
+/* Member picker & open/locked views */
+.picker-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.picker-bar select {
+  padding: 0.38rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--card);
+  font: inherit;
+  font-size: 0.95rem;
+  min-width: 11rem;
+}
+.notice-banner {
+  background: var(--accent-bg);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 0.7rem 0.9rem;
+  margin-bottom: 0.9rem;
+  white-space: pre-wrap;
+}
+.preview-divider {
+  background: var(--edit-bg);
+  border: 1px solid var(--edit-border);
+  color: #7c5300;
+  border-radius: 6px;
+  padding: 0.55rem 0.85rem;
+  margin: 0.9rem 0;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+tr.member-empty { display: none; }
+body.show-all tr.member-empty { display: table-row; opacity: 0.75; }
+.member-sec-empty { display: none; }
+body.show-all .member-sec-empty { display: block; }
+.member-order-input {
+  width: 4.5rem;
+  padding: 0.25rem 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+  text-align: center;
+  font-weight: 600;
+}
+.member-note-input {
+  width: 100%;
+  min-width: 6.5rem;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+}
+.member-order-input:focus, .member-note-input:focus {
+  outline: 2px solid var(--accent);
+  border-color: var(--accent);
+}
+
 /* Mobile compact layout */
 @media (max-width: 640px) {
   .wrap { padding: 0.65rem 0.65rem 2rem; }
@@ -483,46 +616,89 @@ def _format_note_cell(cell: dict) -> str:
 
 # ---------------- Member Views ----------------
 
-def render_member_index(eff, is_farm: bool = False) -> str:
-    parts = [
-        '<div class="wrap">',
-        f'<h1>Denna Vecka</h1>',
-        f'<p class="muted">Updated: {_e(eff.pulled_at)}</p>',
-    ]
-    for group in eff.groups:
-        fam_links = "".join(
-            f'<a class="link-card" href="/families/{_e(group["slug"])}/{_e(f["slug"])}">'
-            f'<span>{_e(f["name"])}</span></a>'
-            for f in group["families"]
-        )
-        parts.append(
-            f'<div class="card">'
-            f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem">'
-            f'<h2 style="margin:0">{_e(group["heading"])}</h2>'
-            f'<a class="btn btn-small" href="/groups/{_e(group["slug"])}">Group totals</a>'
-            f'</div>'
-            f'<div class="grid-cards">{fam_links}</div>'
-            f'</div>'
-        )
-    parts.append("</div>")
-    return _shell("Denna Vecka", "\n".join(parts), _member_nav(is_farm))
+_MEMBER_ORDER_JS = """<script>
+(function () {
+  var showAllBox = document.getElementById('member-show-all');
+  if (showAllBox) {
+    showAllBox.addEventListener('change', function () {
+      document.body.classList.toggle('show-all', showAllBox.checked);
+    });
+  }
+
+  document.querySelectorAll('tr.member-edit-row').forEach(function (row) {
+    var amt = row.querySelector('.member-order-input');
+    var note = row.querySelector('.member-note-input');
+    var dot = row.querySelector('.save-dot');
+    if (!amt || !note) return;
+    var timer = null;
+
+    function commit() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (dot) dot.textContent = '…';
+      fetch('/api/order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          group: row.dataset.group,
+          family: row.dataset.family,
+          item: row.dataset.item,
+          amount: amt.value,
+          note: note.value
+        })
+      })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function () {
+        if (dot) {
+          dot.textContent = '✓';
+          setTimeout(function () { if (dot.textContent === '✓') dot.textContent = ''; }, 1400);
+        }
+      })
+      .catch(function () {
+        if (dot) dot.textContent = '!';
+      });
+    }
+
+    function scheduleCommit() {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(commit, 450);
+    }
+
+    amt.addEventListener('input', scheduleCommit);
+    note.addEventListener('input', scheduleCommit);
+    amt.addEventListener('change', commit);
+    note.addEventListener('change', commit);
+    amt.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); commit(); amt.blur(); } });
+    note.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); commit(); note.blur(); } });
+  });
+})();
+</script>"""
 
 
-def render_member_group(eff, group_slug: str, is_farm: bool = False) -> str | None:
+def render_member_waiting(waiting_message: str, is_farm: bool = False) -> str:
+    msg = waiting_message.strip() or "Veckans beställningslista förbereds. Kom tillbaka snart!"
+    body = f"""<div class="wrap">
+  <div class="card">
+    <h1>Denna Vecka</h1>
+    <div class="notice-banner" style="margin-bottom:0">{_e(msg)}</div>
+  </div>
+</div>"""
+    return _shell("Denna Vecka", body, _member_nav(is_farm))
+
+
+def _render_member_totals_section(eff, group_slug: str) -> str:
     pages = eff.group_totals_print()
     page = next((p for p in pages if p["group_slug"] == group_slug), None)
     if not page:
-        return None
-    parts = [
-        '<div class="wrap">',
-        f'<p class="muted"><a href="/">← All groups</a></p>',
-        f'<h1>{_e(page["group_heading"])}</h1>',
-    ]
+        return ""
+    parts = [f'<h2>{_e(page["group_heading"])} — Grupptotaler</h2>']
     if page["note"]:
         parts.append(f'<p style="white-space:pre-wrap">{_e(page["note"])}</p>')
     for sec in page["sections"]:
-        parts.append(f'<h2>{_e(sec["label"])}</h2>')
-        parts.append('<table class="data"><thead><tr><th>Item</th><th class="num">Total</th></tr></thead><tbody>')
+        parts.append(f'<h3>{_e(sec["label"])}</h3>')
+        parts.append('<table class="data"><thead><tr><th>Vara</th><th class="num">Totalt</th></tr></thead><tbody>')
         for row in sec["rows"]:
             cls = ' class="edited-row"' if row["changed"] else ""
             if row["changed"]:
@@ -532,64 +708,305 @@ def render_member_group(eff, group_slug: str, is_farm: bool = False) -> str | No
                 val_s = _e(row["total"])
             parts.append(f'<tr{cls}><td style="white-space:pre-wrap">{_e(row["name"])}</td><td class="num">{val_s}</td></tr>')
         parts.append("</tbody></table>")
+    return "\n".join(parts)
+
+
+def render_member_page(
+    eff,
+    state_doc: dict,
+    selected_group: str = "",
+    selected_family: str = "",
+    view_mode: str = "family",
+    is_farm: bool = False,
+) -> str:
+    app_state = state_doc["state"]
+    parts = ['<div class="wrap">']
+
+    if is_farm and app_state == "waiting":
+        w_msg = state_doc.get("waiting_message", "").strip() or "Veckans beställningslista förbereds. Kom tillbaka snart!"
+        parts.append(
+            f'<div class="card">'
+            f'<h2 style="margin-top:0">Waiting message (what members see now)</h2>'
+            f'<div class="notice-banner" style="margin-bottom:0">{_e(w_msg)}</div>'
+            f'</div>'
+            f'<div class="preview-divider">Farm preview — here\'s what members will see once the page is [open]:</div>'
+        )
+
+    parts.append('<h1>Denna Vecka</h1>')
+    parts.append(f'<p class="muted">Uppdaterad: {_e(eff.pulled_at)}</p>')
+
+    if app_state == "open":
+        open_msg = state_doc.get("open_message", "").strip()
+        if open_msg:
+            parts.append(f'<div class="notice-banner">{_e(open_msg)}</div>')
+
+    # Group -> Family picker bar
+    group_opts = [f'<option value=""{" selected" if not selected_group else ""}>Välj grupp</option>']
+    current_group = None
+    for g in eff.groups:
+        sel = " selected" if g["slug"] == selected_group else ""
+        if sel:
+            current_group = g
+        group_opts.append(f'<option value="{_e(g["slug"])}"{sel}>{_e(g["heading"])}</option>')
+
+    fam_select_html = ""
+    totals_link_html = ""
+    if current_group is not None:
+        fam_opts = [f'<option value=""{" selected" if not selected_family else ""}>Välj familj</option>']
+        for f in current_group["families"]:
+            sel = " selected" if f["slug"] == selected_family else ""
+            fam_opts.append(f'<option value="{_e(f["slug"])}"{sel}>{_e(f["name"])}</option>')
+        fam_select_html = (
+            f'<select id="family-select" aria-label="Välj familj" '
+            f'onchange="location.href=\'/?group=\'+encodeURIComponent(document.getElementById(\'group-select\').value)+\'&family=\'+encodeURIComponent(this.value)">'
+            f'{"".join(fam_opts)}</select>'
+        )
+        if view_mode == "totals":
+            back_href = f'/?group={_e(selected_group)}' + (f'&family={_e(selected_family)}' if selected_family else "")
+            totals_link_html = f'<a class="btn btn-small" href="{back_href}">← Tillbaka</a>'
+        else:
+            totals_link_html = f'<a class="btn btn-small" href="/?group={_e(selected_group)}&view=totals">Grupptotaler</a>'
+
+    show_all_html = ""
+    if app_state == "locked" and view_mode == "family" and selected_group and selected_family:
+        show_all_html = (
+            '<label class="muted" style="white-space:nowrap;cursor:pointer;margin-left:auto">'
+            '<input id="member-show-all" type="checkbox"> Visa alla'
+            '</label>'
+        )
+
+    parts.append(
+        f'<div class="card"><div class="picker-bar">'
+        f'<select id="group-select" aria-label="Välj grupp" '
+        f'onchange="location.href=this.value?\'/?group=\'+encodeURIComponent(this.value):\'/?group=\'">'
+        f'{"".join(group_opts)}</select>'
+        f'{fam_select_html}'
+        f'{totals_link_html}'
+        f'{show_all_html}'
+        f'</div></div>'
+    )
+
+    if view_mode == "totals" and selected_group:
+        parts.append(_render_member_totals_section(eff, selected_group))
+    elif selected_group and selected_family:
+        fam = eff.family_view(selected_group, selected_family)
+        if fam is not None:
+            parts.append(f'<h2>{_e(fam["group_heading"])} — {_e(fam["family_name"])}</h2>')
+            if fam["note"]:
+                parts.append(f'<p style="white-space:pre-wrap">{_e(fam["note"])}</p>')
+
+            if app_state == "open":
+                for sec in fam["sections"]:
+                    parts.append(f'<h3>{_e(sec["label"])}</h3>')
+                    parts.append('<table class="data"><thead><tr><th>Vara</th><th class="num">Antal</th><th>Kommentar</th><th style="width:1.8rem"></th></tr></thead><tbody>')
+                    for row in sec["rows"]:
+                        parts.append(
+                            f'<tr class="member-edit-row" '
+                            f'data-group="{_e(fam["group_slug"])}" '
+                            f'data-family="{_e(fam["family_slug"])}" '
+                            f'data-item="{_e(row["name"])}">'
+                            f'<td style="white-space:pre-wrap">{_e(row["name"])}</td>'
+                            f'<td class="num"><input class="member-order-input" type="text" inputmode="decimal" value="{_e(row["amount"])}" aria-label="Antal"></td>'
+                            f'<td><input class="member-note-input" type="text" value="{_e(row["note"])}" placeholder="kommentar…" aria-label="Kommentar"></td>'
+                            f'<td class="num"><span class="save-dot"></span></td>'
+                            f'</tr>'
+                        )
+                    parts.append("</tbody></table>")
+            else:
+                # Locked (or farm previewing while waiting)
+                is_locked = app_state == "locked"
+                if is_locked and not fam["has_orders"]:
+                    parts.append('<p class="muted empty-hint">Inga beställningar registrerade denna vecka. Kryssa i "Visa alla" för att se hela listan.</p>')
+                for sec in fam["sections"]:
+                    sec_cls = ' class="member-sec-empty"' if (is_locked and not sec["has_activity"]) else ""
+                    parts.append(f'<div{sec_cls}><h3>{_e(sec["label"])}</h3>')
+                    parts.append('<table class="data"><tbody>')
+                    for row in sec["rows"]:
+                        row_classes = []
+                        if row["edited"]:
+                            row_classes.append("edited-row")
+                        if is_locked and not row["has_activity"]:
+                            row_classes.append("member-empty")
+                        cls = f' class="{" ".join(row_classes)}"' if row_classes else ""
+                        parts.append(
+                            f'<tr{cls}>'
+                            f'<td style="white-space:pre-wrap">{_e(row["name"])}</td>'
+                            f'<td class="num">{_format_amount_cell(row)}</td>'
+                            f'<td style="min-width:7rem">{_format_note_cell(row)}</td>'
+                            f'</tr>'
+                        )
+                    parts.append("</tbody></table></div>")
+    elif selected_group:
+        parts.append('<p class="muted">Välj en familj i menyn ovan.</p>')
+    else:
+        parts.append('<p class="muted">Välj din grupp och familj i menyn ovan.</p>')
+
     parts.append("</div>")
-    return _shell(page["group_heading"], "\n".join(parts), _member_nav(is_farm))
-
-
-def render_member_family(eff, fam: dict, is_farm: bool = False) -> str:
-    title = f'{fam["group_heading"]} — {fam["family_name"]}'
-    parts = [
-        '<div class="wrap">',
-        f'<p class="muted"><a href="/">← All groups</a> · <a href="/groups/{_e(fam["group_slug"])}">{_e(fam["group_heading"])} totals</a></p>',
-        f'<h1>{_e(title)}</h1>',
-    ]
-    if fam["note"]:
-        parts.append(f'<p style="white-space:pre-wrap">{_e(fam["note"])}</p>')
-    for sec in fam["sections"]:
-        parts.append(f'<h2>{_e(sec["label"])}</h2>')
-        parts.append('<table class="data"><tbody>')
-        for row in sec["rows"]:
-            cls = ' class="edited-row"' if row["edited"] else ""
-            parts.append(
-                f'<tr{cls}>'
-                f'<td style="white-space:pre-wrap">{_e(row["name"])}</td>'
-                f'<td class="num">{_format_amount_cell(row)}</td>'
-                f'<td style="min-width:7rem">{_format_note_cell(row)}</td>'
-                f'</tr>'
-            )
-        parts.append("</tbody></table>")
-    parts.append("</div>")
-    return _shell(title, "\n".join(parts), _member_nav(is_farm))
-
-
-def render_member_picking(eff, is_farm: bool = False) -> str:
-    bands = eff.all_totals_print()
-    parts = [
-        '<div class="wrap">',
-        '<p class="muted"><a href="/">← All groups</a></p>',
-        '<h1>Picking list</h1>',
-    ]
-    group_headers = "".join(f'<th class="num">{_e(g["clean_name"])}</th>' for g in eff.groups)
-    for band in bands:
-        parts.append(f'<h2>{_e(band["label"])}</h2>')
-        parts.append('<div style="overflow-x:auto"><table class="data"><thead>')
-        parts.append(f'<tr><th>Item</th><th class="num">Total</th>{group_headers}</tr></thead><tbody>')
-        for row in band["rows"]:
-            cls = ' class="edited-row"' if row["changed"] else ""
-            g_cells = "".join(f'<td class="num">{_e(gc["total"])}</td>' for gc in row["per_group"])
-            parts.append(
-                f'<tr{cls}><td style="white-space:pre-wrap">{_e(row["name"])}</td>'
-                f'<td class="num"><strong>{_e(row["all_total"])}</strong></td>{g_cells}</tr>'
-            )
-        parts.append("</tbody></table></div>")
-    parts.append("</div>")
-    return _shell("Picking list", "\n".join(parts), _member_nav(is_farm))
+    parts.append(_MEMBER_ORDER_JS)
+    return _shell("Denna Vecka", "\n".join(parts), _member_nav(is_farm))
 
 
 # ---------------- Farm Dashboard & Editors ----------------
 
-def render_farm_dashboard(eff, flash: str = "", can_pull: bool = True) -> str:
+_STATE_JS = """<script>
+(function () {
+  var form = document.getElementById('state-form');
+  var stateInput = document.getElementById('state-input');
+  var syncInput = document.getElementById('sync-input');
+  var dialog = document.getElementById('sync-dialog');
+  var dialogTitle = document.getElementById('sync-dialog-title');
+  var dialogText = document.getElementById('sync-dialog-text');
+  var btnSync = document.getElementById('sync-btn-yes');
+  var btnNoSync = document.getElementById('sync-btn-no');
+  var btnCancel = document.getElementById('sync-btn-cancel');
+  if (!form) return;
+
+  var currentState = form.dataset.currentState;
+  var canPull = form.dataset.canPull === '1';
+  var pendingTarget = null;
+  var pendingSyncMode = 'no';
+
+  function submitState(target, syncMode) {
+    stateInput.value = target;
+    syncInput.value = syncMode;
+    form.submit();
+  }
+
+  document.querySelectorAll('.state-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var target = btn.dataset.state;
+      if (target === currentState) return;
+
+      if (canPull && dialog && currentState === 'waiting' && target === 'open') {
+        pendingTarget = target;
+        pendingSyncMode = 'new_week';
+        dialogTitle.textContent = 'Open for ordering';
+        dialogText.textContent = 'Sync fresh data from Google Sheets before opening? (Previous week and edits will be archived.)';
+        btnSync.textContent = 'Sync Google Sheet & Open';
+        btnNoSync.textContent = 'Open without syncing';
+        dialog.showModal();
+        return;
+      }
+
+      if (canPull && dialog && currentState === 'open' && target === 'locked') {
+        pendingTarget = target;
+        pendingSyncMode = 'merge';
+        dialogTitle.textContent = 'Lock ordering';
+        dialogText.textContent = 'Sync latest Google Sheet orders before locking? (Orders entered in this web app will be kept.)';
+        btnSync.textContent = 'Sync Google Sheet & Lock';
+        btnNoSync.textContent = 'Lock without syncing';
+        dialog.showModal();
+        return;
+      }
+
+      if (confirm('Change app state from [' + currentState + '] to [' + target + ']?')) {
+        submitState(target, 'no');
+      }
+    });
+  });
+
+  if (btnSync) {
+    btnSync.addEventListener('click', function () {
+      dialog.close();
+      if (pendingTarget) submitState(pendingTarget, pendingSyncMode);
+    });
+  }
+  if (btnNoSync) {
+    btnNoSync.addEventListener('click', function () {
+      dialog.close();
+      if (pendingTarget) submitState(pendingTarget, 'no');
+    });
+  }
+  if (btnCancel) {
+    btnCancel.addEventListener('click', function () {
+      pendingTarget = null;
+      dialog.close();
+    });
+  }
+})();
+</script>"""
+
+
+def render_farm_dashboard(
+    eff,
+    state_doc: dict | None = None,
+    analytics: dict | None = None,
+    flash: str = "",
+    can_pull: bool = True,
+) -> str:
     flash_html = f'<div class="flash">{_e(flash)}</div>' if flash else ""
+    state_doc = state_doc or {
+        "state": "locked",
+        "state_changed_at": "",
+        "waiting_message": "",
+        "open_message": "",
+    }
+    current_state = state_doc["state"]
+    state_changed_at = state_doc.get("state_changed_at", "")
+    analytics = analytics or {
+        "total": {"member_views": 0, "member_visitors": 0, "farm_views": 0, "farm_visitors": 0},
+        "since_state_change": {"member_views": 0, "member_visitors": 0, "farm_views": 0, "farm_visitors": 0},
+    }
+
+    state_buttons = "".join(
+        f'<button type="button" class="state-btn{" active" if s == current_state else ""}" '
+        f'data-state="{s}" aria-pressed="{"true" if s == current_state else "false"}">{s.capitalize()}</button>'
+        for s in ("waiting", "open", "locked")
+    )
+    sc = analytics["since_state_change"]
+    tot = analytics["total"]
+    since_label = f'Since [{current_state}]' + (f' ({state_changed_at[:16].replace("T", " ")} UTC)' if state_changed_at else "")
+
+    state_card = f"""<div class="card">
+  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.6rem">
+    <div>
+      <h2 style="margin:0 0 0.15rem">App State</h2>
+      <div class="muted">Waiting: blocked · Open: members edit · Locked: read-only + farm edits</div>
+    </div>
+    <div class="state-menu" role="group" aria-label="App state">{state_buttons}</div>
+  </div>
+  <form id="state-form" method="post" action="/farm/state" data-current-state="{_e(current_state)}" data-can-pull="{"1" if can_pull else "0"}" style="display:none">
+    <input id="state-input" type="hidden" name="state" value="{_e(current_state)}">
+    <input id="sync-input" type="hidden" name="sync" value="no">
+  </form>
+  <dialog id="sync-dialog" class="modal">
+    <h2 id="sync-dialog-title" style="margin-top:0">Change state</h2>
+    <p id="sync-dialog-text" class="muted" style="margin:0.35rem 0 0"></p>
+    <div class="modal-actions">
+      <button id="sync-btn-cancel" type="button" class="btn">Cancel</button>
+      <button id="sync-btn-no" type="button" class="btn">Continue without syncing</button>
+      <button id="sync-btn-yes" type="button" class="btn btn-primary">Sync &amp; Continue</button>
+    </div>
+  </dialog>
+  <div class="stats-grid">
+    <div class="stat-box">
+      <strong>{_e(since_label)}</strong>
+      Members: {sc["member_visitors"]} visitors ({sc["member_views"]} views)<br>
+      Farm: {sc["farm_visitors"]} visitors ({sc["farm_views"]} views)
+    </div>
+    <div class="stat-box">
+      <strong>All-time views</strong>
+      Members: {tot["member_visitors"]} visitors ({tot["member_views"]} views)<br>
+      Farm: {tot["farm_visitors"]} visitors ({tot["farm_views"]} views)
+    </div>
+  </div>
+</div>"""
+
+    messages_card = f"""<div class="card">
+  <h2 style="margin-top:0">Member Messages</h2>
+  <form method="post" action="/farm/messages">
+    <div class="msg-field">
+      <label for="waiting-msg">Waiting message (shown when state is Waiting)</label>
+      <textarea id="waiting-msg" name="waiting_message">{_e(state_doc.get("waiting_message", ""))}</textarea>
+    </div>
+    <div class="msg-field">
+      <label for="open-msg">Open message (shown when state is Open)</label>
+      <textarea id="open-msg" name="open_message">{_e(state_doc.get("open_message", ""))}</textarea>
+    </div>
+    <button class="btn" type="submit">Save messages</button>
+  </form>
+</div>"""
+
     if eff is None:
         pull_btn = (
             '<form method="post" action="/farm/refresh">'
@@ -598,12 +1015,12 @@ def render_farm_dashboard(eff, flash: str = "", can_pull: bool = True) -> str:
             if can_pull
             else '<p class="muted">Pull hook not configured.</p>'
         )
-        body = f'<div class="wrap">{flash_html}<div class="card"><h1>Farm Dashboard</h1><p>No week loaded yet.</p>{pull_btn}</div></div>'
+        body = f'<div class="wrap">{flash_html}{state_card}{messages_card}<div class="card"><h1>Farm Dashboard</h1><p>No week loaded yet.</p>{pull_btn}</div></div>{_STATE_JS}'
         return _shell("Farm Dashboard", body, _farm_nav())
 
     confirm_msg = (
-        f"Start a new week from Google Sheets? Current week and {eff.edit_count} farm edit(s) will be archived."
-        if eff.edit_count
+        f"Start a new week from Google Sheets? Current week, {eff.member_edit_count} member edit(s), and {eff.edit_count} farm edit(s) will be archived."
+        if (eff.edit_count or eff.member_edit_count)
         else "Pull latest order list from Google Sheets?"
     )
     pull_form = (
@@ -612,10 +1029,13 @@ def render_farm_dashboard(eff, flash: str = "", can_pull: bool = True) -> str:
         if can_pull
         else ""
     )
+    member_pill = (
+        f'<span class="pill">{eff.member_edit_count} member edit{"s" if eff.member_edit_count != 1 else ""}</span>'
+    )
     edit_pill = (
-        f'<span class="pill pill-edit">{eff.edit_count} active edit{"s" if eff.edit_count != 1 else ""}</span>'
+        f'<span class="pill pill-edit">{eff.edit_count} farm edit{"s" if eff.edit_count != 1 else ""}</span>'
         if eff.edit_count
-        else '<span class="pill">0 edits</span>'
+        else '<span class="pill">0 farm edits</span>'
     )
 
     group_cards = "".join(
@@ -649,17 +1069,20 @@ def render_farm_dashboard(eff, flash: str = "", can_pull: bool = True) -> str:
   <div class="card" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.6rem">
     <div>
       <h1 style="margin:0">Farm Dashboard</h1>
-      <div class="muted">Week pulled: {_e(eff.pulled_at)} · {edit_pill}</div>
+      <div class="muted">Week pulled: {_e(eff.pulled_at)} · {member_pill} · {edit_pill}</div>
     </div>
     {pull_form}
   </div>
+
+  {state_card}
+  {messages_card}
 
   <div class="card">
     <h2 style="margin-top:0">Printouts</h2>
     <div class="grid-cards">
       <a class="link-card" href="/farm/print/all-totals"><span><strong>Picking List</strong><br><span class="muted">For picking in the fields</span></span></a>
       <a class="link-card" href="/farm/print/group-totals"><span><strong>Group Totals</strong><br><span class="muted">One page per pickup group</span></span></a>
-      <a class="link-card" href="/farm/print/meat-breakdown"><span><strong>Meat Breakdown</strong><br><span class="muted">Per-family Nötkött list</span></span></a>
+      <a class="link-card" href="/farm/print/meat-breakdown"><span><strong>Meat Breakdown</strong><br><span class="muted">Per-group Nötkött list</span></span></a>
     </div>
   </div>
 
@@ -672,7 +1095,8 @@ def render_farm_dashboard(eff, flash: str = "", can_pull: bool = True) -> str:
     <h2 style="margin-top:0">Edit by Item</h2>
     {"".join(by_band_html)}
   </div>
-</div>"""
+</div>
+{_STATE_JS}"""
     return _shell("Farm Dashboard", body, _farm_nav())
 
 
@@ -1053,8 +1477,6 @@ def render_print_group_totals(eff) -> str:
         for sec in page["sections"]:
             rows_html = []
             for row in sec["rows"]:
-                if not row["total"] and not row["changed"]:
-                    continue
                 if row["changed"]:
                     val = f'<strong>{_e(row["total"] or "0")}</strong> <span class="base-note">(base {_e(row["base_total"] or "0")})</span>'
                 else:
@@ -1072,7 +1494,7 @@ def render_print_group_totals(eff) -> str:
             f'<h1>{_e(page["group_heading"])} — Group Totals</h1>'
             f'<p class="meta">Pulled: {_e(eff.pulled_at)}</p>'
             f'{note_html}'
-            f'{"".join(sec_parts) or "<p class=meta>No items ordered.</p>"}'
+            f'{"".join(sec_parts) or "<p class=meta>No items.</p>"}'
             f'</section>'
         )
     return _print_shell("Group Totals", "\n".join(parts), "@page { size: portrait; margin: 12mm; }")
@@ -1085,24 +1507,34 @@ def render_print_meat_breakdown(eff) -> str:
         inner = []
         for notice in page["notices"]:
             inner.append(f'<p class="note">{_e(notice)}</p>')
-        if page["families"]:
-            for fam in page["families"]:
-                lis = []
-                for line in fam["lines"]:
-                    if line["edited"] and line["amount"] != line["base_amount"]:
-                        qty = f'<strong>{_e(line["amount"] or "0")}</strong> <span class="base-note">(base {_e(line["base_amount"] or "0")})</span>'
+        if page["items"]:
+            rows_html = []
+            for item in page["items"]:
+                if item["changed"]:
+                    tot_val = f'<strong>{_e(item["total"] or "0")}</strong> <span class="base-note">(base {_e(item["base_total"] or "0")})</span>'
+                else:
+                    tot_val = _e(item["total"])
+                fam_bits = []
+                for ord_row in item["orders"]:
+                    if ord_row["edited"] and ord_row["amount"] != ord_row["base_amount"]:
+                        qty = f'<strong>{_e(ord_row["amount"] or "0")}</strong> <span class="base-note">({_e(ord_row["base_amount"] or "0")})</span>'
                     else:
-                        qty = f'<strong>{_e(line["amount"])}</strong>'
-                    note_s = f' — <em>{_e(line["note"])}</em>' if line["note"] else ""
-                    lis.append(f'<li>{_e(_short_item(line["item"], 90))}: {qty}{note_s}</li>')
-                inner.append(
-                    f'<div class="meat-fam">'
-                    f'<div class="meat-fam-name">{_e(fam["family_name"])}</div>'
-                    f'<ul class="meat-lines">{"".join(lis)}</ul>'
-                    f'</div>'
+                        qty = f'<strong>{_e(ord_row["amount"])}</strong>'
+                    note_s = f' <em>({_e(ord_row["note"])})</em>' if ord_row["note"] else ""
+                    fam_bits.append(f'{_e(ord_row["family_name"])}: {qty}{note_s}')
+                rows_html.append(
+                    f'<tr>'
+                    f'<td class="item-col">{_e(item["name"])}</td>'
+                    f'<td class="num">{tot_val}</td>'
+                    f'<td>{", ".join(fam_bits)}</td>'
+                    f'</tr>'
                 )
+            inner.append(
+                '<table><thead><tr><th>Item</th><th class="num">GroupTotal</th><th>Families</th></tr></thead>'
+                f'<tbody>{"".join(rows_html)}</tbody></table>'
+            )
         elif not page["notices"]:
-            inner.append('<p class="meta">No meat orders in this group.</p>')
+            inner.append('<p class="meta">No meat items in this group.</p>')
         parts.append(
             f'<section class="print-page">'
             f'<h1>{_e(page["group_heading"])} — Meat Breakdown</h1>'

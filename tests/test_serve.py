@@ -30,10 +30,13 @@ class PrototypeServerTest(unittest.TestCase):
         _make_workbook(self.xlsx)
         self.store = Store(root / "data")
         self.store.import_xlsx(self.xlsx)
-        self.pull_calls = 0
+        self.pull_calls = []
 
-        def _fake_pull():
-            self.pull_calls += 1
+        def _fake_pull(mode="new_week"):
+            self.pull_calls.append(mode)
+            if mode == "merge":
+                self.store.import_xlsx(self.xlsx, archive_existing=True, clear_member_edits=False, clear_farm_edits=False)
+                return "Merged test week."
             self.store.import_xlsx(self.xlsx, archive_existing=True)
             return "Pulled test week."
 
@@ -162,12 +165,19 @@ class PrototypeServerTest(unittest.TestCase):
         self.assertEqual(data["group_total"], "4")
         self.assertEqual(data["all_total"], "8")
 
-        # Member family page shows both base (2) and actual (1)
-        status, _, fam_body = self._req("GET", "/families/group_annica/andreas", headers=hdrs)
+        # Member family page on / shows both base (2) and actual (1), plus Visa alla checkbox
+        status, _, fam_body = self._req("GET", "/?group=group_annica&family=andreas", headers=hdrs)
         self.assertEqual(status, 200)
         self.assertIn(b"base-strike\">2", fam_body)
         self.assertIn(b"actual-val\">1", fam_body)
         self.assertIn(b"bara 1 kvar", fam_body)
+        self.assertIn(b"Visa alla", fam_body)
+        self.assertIn(b"Grupptotaler", fam_body)
+
+        # Legacy /families/... path redirects cleanly to /?group=...&family=...
+        status, rhdrs, _ = self._req("GET", "/families/group_annica/andreas", headers=hdrs)
+        self.assertEqual(status, 303)
+        self.assertEqual(rhdrs["Location"], "/?group=group_annica&family=andreas")
 
         # All 3 printable sheets render cleanly
         for path, expected in [
@@ -180,7 +190,12 @@ class PrototypeServerTest(unittest.TestCase):
             self.assertIn(expected, pbody)
             self.assertIn(b"@media print", pbody)
 
-        # Meat Breakdown shows Köttfärs & Entrecote, not Morot/Yoghurt
+        # Group Totals displays all items always (even 0-order items like Entrecote in Maria if present, or Yoghurt)
+        status, _, gt_body = self._req("GET", "/farm/print/group-totals", headers=hdrs)
+        self.assertIn(b"Morot", gt_body)
+        self.assertIn(b"Entrecote", gt_body)
+
+        # Meat Breakdown shows all meat items (Köttfärs & Entrecote), not Morot/Yoghurt
         status, _, meat_body = self._req("GET", "/farm/print/meat-breakdown", headers=hdrs)
         self.assertIn("Köttfärs 1kg".encode("utf-8"), meat_body)
         self.assertIn(b"Entrecote", meat_body)
@@ -190,8 +205,112 @@ class PrototypeServerTest(unittest.TestCase):
         # Refresh pulls new week and resets edits
         status, rhdrs, _ = self._req("POST", "/farm/refresh", headers=hdrs)
         self.assertEqual(status, 303)
-        self.assertEqual(self.pull_calls, 1)
+        self.assertEqual(self.pull_calls, ["new_week"])
         self.assertEqual(self.store.effective().edit_count, 0)
+
+    def test_app_states_member_ordering_cookie_pref_and_analytics(self):
+        _, farm_cookie, _ = self._login("/farm/login", "bonde")
+        _, member_cookie, _ = self._login("/login", "tomat")
+        farm_hdrs = {"Cookie": farm_cookie, "User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"}
+        member_hdrs = {"Cookie": member_cookie, "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile"}
+
+        # 1. Save custom messages & switch to Waiting
+        body = urlencode({"waiting_message": "Kom tillbaka imorgon!", "open_message": "Nu kan ni beställa!"}).encode("utf-8")
+        status, _, _ = self._req("POST", "/farm/messages", body=body, headers={**farm_hdrs, "Content-Type": "application/x-www-form-urlencoded"})
+        self.assertEqual(status, 303)
+
+        body = urlencode({"state": "waiting", "sync": "no"}).encode("utf-8")
+        status, _, _ = self._req("POST", "/farm/state", body=body, headers={**farm_hdrs, "Content-Type": "application/x-www-form-urlencoded"})
+        self.assertEqual(status, 303)
+
+        # Regular member sees waiting message, cannot browse
+        status, m_resp_hdrs, m_body = self._req("GET", "/", headers=member_hdrs)
+        self.assertEqual(status, 200)
+        self.assertIn("Kom tillbaka imorgon!".encode("utf-8"), m_body)
+        self.assertNotIn(b"V\xc3\xa4lj grupp", m_body)
+
+        # Farm user viewing / during waiting sees waiting message + preview divider + Group menu
+        status, _, f_body = self._req("GET", "/", headers=farm_hdrs)
+        self.assertEqual(status, 200)
+        self.assertIn("Kom tillbaka imorgon!".encode("utf-8"), f_body)
+        self.assertIn(b"Farm preview", f_body)
+        self.assertIn("Välj grupp".encode("utf-8"), f_body)
+
+        # Ordering API blocked when not open
+        order_payload = json.dumps({"group": "group_annica", "family": "andreas", "item": "Morot", "amount": "7", "note": "ny"}).encode("utf-8")
+        status, _, _ = self._req("POST", "/api/order", body=order_payload, headers={**member_hdrs, "Content-Type": "application/json"})
+        self.assertEqual(status, 403)
+
+        # 2. Transition waiting -> open with sync="new_week"
+        body = urlencode({"state": "open", "sync": "new_week"}).encode("utf-8")
+        status, _, _ = self._req("POST", "/farm/state", body=body, headers={**farm_hdrs, "Content-Type": "application/x-www-form-urlencoded"})
+        self.assertEqual(status, 303)
+        self.assertEqual(self.pull_calls, ["new_week"])
+
+        # Member selects Group -> Family; cookie caches preference
+        status, resp_hdrs, open_body = self._req("GET", "/?group=group_annica&family=andreas", headers=member_hdrs)
+        self.assertEqual(status, 200)
+        self.assertIn("Nu kan ni beställa!".encode("utf-8"), open_body)
+        self.assertIn(b"member-order-input", open_body)
+        self.assertIn("Entrecote".encode("utf-8"), open_body)  # all items visible when open
+        # Extract csa_pref cookie from raw headers via a fresh connection or check Set-Cookie
+        conn = HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("GET", "/?group=group_annica&family=andreas", headers=member_hdrs)
+        resp = conn.getresponse()
+        resp.read()
+        set_cookies = [v.split(";", 1)[0] for k, v in resp.getheaders() if k.lower() == "set-cookie"]
+        conn.close()
+        pref_cookie = next((c for c in set_cookies if c.startswith("csa_pref=")), "")
+        self.assertTrue(pref_cookie)
+
+        # Visiting / with csa_pref cookie lands directly on Andreas's family view
+        status, _, cached_body = self._req("GET", "/", headers={**member_hdrs, "Cookie": f"{member_cookie}; {pref_cookie}"})
+        self.assertEqual(status, 200)
+        self.assertIn(b"Group Annica", cached_body)
+        self.assertIn(b"Andreas", cached_body)
+        self.assertIn(b"member-order-input", cached_body)
+
+        # Selecting a different group clears family & items view
+        status, _, switch_body = self._req("GET", "/?group=group_maria", headers={**member_hdrs, "Cookie": f"{member_cookie}; {pref_cookie}"})
+        self.assertEqual(status, 200)
+        self.assertNotIn(b'<input class="member-order-input"', switch_body)
+        self.assertIn("Välj en familj".encode("utf-8"), switch_body)
+
+        # Returning to "Välj grupp" (/?group=) clears group, family, and cookie
+        status, _, reset_body = self._req("GET", "/?group=", headers={**member_hdrs, "Cookie": f"{member_cookie}; {pref_cookie}"})
+        self.assertEqual(status, 200)
+        self.assertNotIn(b'<input class="member-order-input"', reset_body)
+        self.assertIn("Välj din grupp".encode("utf-8"), reset_body)
+
+        # Member edits quantity & note via POST /api/order
+        status, _, api_body = self._req("POST", "/api/order", body=order_payload, headers={**member_hdrs, "Content-Type": "application/json"})
+        self.assertEqual(status, 200)
+        api_data = json.loads(api_body.decode("utf-8"))
+        self.assertEqual(api_data["amount"], "7")
+        self.assertEqual(api_data["note"], "ny")
+
+        # 3. Transition open -> locked with sync="merge" keeps member edits!
+        body = urlencode({"state": "locked", "sync": "merge"}).encode("utf-8")
+        status, _, _ = self._req("POST", "/farm/state", body=body, headers={**farm_hdrs, "Content-Type": "application/x-www-form-urlencoded"})
+        self.assertEqual(status, 303)
+        self.assertEqual(self.pull_calls, ["new_week", "merge"])
+
+        # Locked view shows member's 7 + note "ny" read-only (no editable inputs)
+        status, _, locked_body = self._req("GET", "/?group=group_annica&family=andreas", headers=member_hdrs)
+        self.assertEqual(status, 200)
+        self.assertNotIn(b'<input class="member-order-input"', locked_body)
+        self.assertIn(b"Visa alla", locked_body)
+        self.assertIn(b"7", locked_body)
+        self.assertIn(b"ny", locked_body)
+
+        # 4. Analytics logged mobile device & shows on farm dashboard
+        events_text = self.store.events_path.read_text(encoding="utf-8")
+        self.assertIn('"device": "mobile"', events_text)
+        self.assertIn('"device": "desktop"', events_text)
+        status, _, dash_body = self._req("GET", "/farm/", headers=farm_hdrs)
+        self.assertEqual(status, 200)
+        self.assertIn(b"Since [locked]", dash_body)
+        self.assertIn(b"All-time views", dash_body)
 
 
 if __name__ == "__main__":

@@ -6,12 +6,15 @@ Volunteers maintain this system; agents are treated as community collaborators f
 
 ## Weekly Flow
 
-1. **Order list (Google Sheet)**: Each pickup point is a tab; each family has an amount + note column pair. Column A holds items, split by literal empty-data signalling header rows agreed with Inge: `Grönsaker`, `Mejeri`, `Nötkött`, `Små Plantor`. Copying items across tabs and formatting stay in Apps Script (`current_gscode/`).
-2. **Lock & Pull**: Inge locks the sheet; Farm pulls it via `/farm/` into an immutable base snapshot (`data/week.json`), archiving any previous week + edits to `data/archive/`.
+1. **Order list (Google Sheet & App)**: Each pickup point is a tab; each family has an amount + note column pair. Column A holds items, split by literal empty-data signalling header rows agreed with Inge: `Grönsaker`, `Mejeri`, `Nötkött`, `Små Plantor`. Copying items across tabs and formatting stay in Apps Script (`current_gscode/`).
+2. **App Lifecycle (`waiting | open | locked`)**: Controlled from `/farm/` (stored in `data/state.json` alongside editable Waiting and Open messages):
+   - **`waiting`**: Members see the waiting message and cannot browse (farm users preview the waiting message plus the member picker below it).
+   - **`open`**: Transitioning `waiting → open` offers a 3-button popup to sync a fresh Google Sheet (archiving previous `week.json`, `member_edits.json`, `edits.json` to `data/archive/`) or open without syncing. While `open`, members edit quantities and notes on `/` (saved to `data/member_edits.json`, keeping `week.json` constant).
+   - **`locked`**: Transitioning `open → locked` offers a 3-button popup to merge-sync the latest Google Sheet (updating `week.json` while preserving `member_edits.json`) or lock without syncing. Members see read-only ordered + edited items with a `"Visa alla"` toggle.
 3. **Picking (paper)**: Farm prints the **Picking List** (`/farm/print/all-totals`) to take into the fields.
-4. **Post-lock adjustments (screen)**: Back from the field, Farm edits individual family amounts and notes in `/farm/` (By Item, By Group, or All Items). Edits live separately in `data/edits.json`; base values are never overwritten, and `GroupTotal` / `Total` recompute live.
-5. **Packing (paper)**: Farm prints **Group Totals** (`/farm/print/group-totals`, one page per pickup group for crates & delivery drivers) and **Meat Breakdown** (`/farm/print/meat-breakdown`, compact per-family `Nötkött` list).
-6. **Pickup (phones)**: Members log in to see their family's page, including farm edits (base struck through + actual value) and farm notes.
+4. **Post-lock adjustments (screen)**: Back from the field, Farm edits individual family amounts and notes in `/farm/` (By Item, By Group, or All Items). Edits live separately in `data/edits.json`; locked member/sheet values are never overwritten, and `GroupTotal` / `Total` recompute live.
+5. **Packing (paper)**: Farm prints **Group Totals** (`/farm/print/group-totals`, one page per pickup group) and **Meat Breakdown** (`/farm/print/meat-breakdown`, per-group `Nötkött` list). All three printouts display all items always.
+6. **Pickup (phones)**: Members log in to `/` (`Group → Family` dropdowns cached in `csa_pref` cookie, plus a `Grupptotaler` link) to see their family's page, including farm edits (base struck through + actual value) and farm notes.
 
 ## Users & Language
 
@@ -21,9 +24,9 @@ Volunteers maintain this system; agents are treated as community collaborators f
 ## Code Map
 
 - `csa/read.py`, `csa/model.py`, `csa/bands.py` — Parse `.xlsx` exports and split the 4 signalling-header sections.
-- `csa/store.py` — Two-layer `data/week.json` + `data/edits.json` store, archiving, `GroupTotal`/`Total`, and printout data.
-- `csa/views.py` — Responsive HTML views (Member pages, `/farm/` dashboard & live editors, 3 `@media print` sheets).
-- `serve.py` — Dynamic `ThreadingHTTPServer`, `HttpOnly` signed cookie auth, `/farm/api/edit`, `/farm/refresh`.
+- `csa/store.py` — Three-layer `data/week.json` + `data/member_edits.json` + `data/edits.json` store, `data/state.json` lifecycle/messages, `data/events.jsonl` anonymized analytics, archiving, `GroupTotal`/`Total`, and printout data.
+- `csa/views.py` — Responsive HTML views (unified `/` member page, `/farm/` dashboard & live editors, 3 `@media print` sheets).
+- `serve.py` — Dynamic `ThreadingHTTPServer`, `HttpOnly` signed cookie auth, `csa_pref` / `csa_vid` cookies, `/api/order`, `/farm/api/edit`, `/farm/state`, `/farm/messages`, `/farm/refresh`.
 - `tools/` — `pull.py` (reads `CSA_SHEET_URL` / `CSA_SHEET_FILE` / `DEFAULT_SHEET`), `csa.service`, `check.py`, `refresh.py`.
 - `generate.py`, `csa/html.py`, `csa/pages.py`, `csa/picking.py` — Legacy static PoC generator (kept for reference/tests).
 - `tests/` — Unit tests (`test_store.py`, `test_serve.py`, `test_structure.py`, `test_refresh.py`).
@@ -35,3 +38,13 @@ Volunteers maintain this system; agents are treated as community collaborators f
 - **In-memory caching**: Does the server currently cache `week.json` / `edits.json` in memory, or re-read from disk on every request?
 - **Porting / efficiency**: If needed later, how cleanly can this setup be ported to a more efficient runtime/server (e.g., WSGI/ASGI, reverse proxy, or static/cached reads)?
 - **Future polish**: Tightening member visibility (hiding group totals / other families if desired), HTTPS + `marcellosfarm.se` subdomain via Loopia DNS.
+
+## Deferred & Maintenance Watchlist
+
+- **Deferred — Archive restore & delete**: Restoring a previous `data/archive/<timestamp>/` state (and deleting old archives from the dashboard).
+- **Deferred — Meat Breakdown testing**: Validate the Meat Breakdown printout against a dev version of the source sheet with richer meat order data.
+- **Pending feedback**: Additional minor UX tweaks to be collected after testing the new state machine and `/` member navigation on the Pi.
+- **Complexity watch**:
+  - `csa/views.py` (~1,550 lines): Split into `views_member.py`, `views_farm.py`, `views_print.py` + shared shell/CSS if more UI is added.
+  - `csa/store.py` (~880 lines): Split `events.jsonl` analytics into its own module if filtering/charts grow.
+  - Legacy static PoC (`generate.py`, `csa/html.py`, `csa/pages.py`, `csa/picking.py`): Remove once static generation is no longer needed.

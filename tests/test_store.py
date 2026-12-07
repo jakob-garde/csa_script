@@ -137,7 +137,61 @@ class StoreTest(unittest.TestCase):
             archives = list((Path(tmp) / "data" / "archive").iterdir())
             self.assertEqual(len(archives), 1)
             self.assertTrue((archives[0] / "week.json").is_file())
+            self.assertTrue((archives[0] / "member_edits.json").is_file())
             self.assertTrue((archives[0] / "edits.json").is_file())
+
+    def test_member_edits_layer_keeps_week_json_constant_and_survives_merge_sync(self):
+        with TemporaryDirectory() as tmp:
+            xlsx = Path(tmp) / "week.xlsx"
+            _make_workbook(xlsx)
+            store = Store(Path(tmp) / "data")
+            store.import_xlsx(xlsx)
+            original_week_bytes = store.week_path.read_bytes()
+
+            # Member edits Morot from 2 -> 5 while open; week.json must not change
+            res = store.set_member_edit("group_annica", "andreas", "Morot", "5", "extra")
+            self.assertEqual(res["amount"], "5")
+            self.assertEqual(res["group_total"], "8")
+            self.assertEqual(store.week_path.read_bytes(), original_week_bytes)
+
+            # Merge sync refreshes week.json while preserving member_edits.json
+            store.import_xlsx(xlsx, archive_existing=True, clear_member_edits=False, clear_farm_edits=False)
+            eff = store.effective()
+            self.assertEqual(eff.member_edit_count, 1)
+            fam = eff.family_view("group_annica", "andreas")
+            morot = fam["sections"][0]["rows"][0]
+            self.assertEqual(morot["base_amount"], "5")
+            self.assertEqual(morot["amount"], "5")
+            self.assertEqual(morot["note"], "extra")
+            self.assertFalse(morot["edited"])
+
+            # Farm edit after lock diffs against member's 5 (not sheet's 2)
+            fres = store.set_edit("group_annica", "andreas", "Morot", "4", "bara 4 kvar")
+            self.assertTrue(fres["edited"])
+            self.assertEqual(fres["base_amount"], "5")
+            self.assertEqual(fres["amount"], "4")
+
+    def test_state_and_analytics_summary(self):
+        with TemporaryDirectory() as tmp:
+            store = Store(Path(tmp) / "data")
+            self.assertEqual(store.load_state()["state"], "locked")
+
+            store.log_event("view", role="member", vid="aaa11111", device="mobile", state="locked", path="/")
+            store.log_event("view", role="member", vid="aaa11111", device="mobile", state="locked", path="/")
+            store.log_event("view", role="farm", vid="fff11111", device="desktop", state="locked", path="/farm/")
+
+            st = store.set_state("open")
+            self.assertEqual(st["state"], "open")
+
+            store.log_event("view", role="member", vid="bbb22222", device="desktop", state="open", path="/")
+
+            summary = store.analytics_summary(st["state_changed_at"])
+            self.assertEqual(summary["total"]["member_views"], 3)
+            self.assertEqual(summary["total"]["member_visitors"], 2)
+            self.assertEqual(summary["total"]["farm_views"], 1)
+            self.assertEqual(summary["since_state_change"]["member_views"], 1)
+            self.assertEqual(summary["since_state_change"]["member_visitors"], 1)
+            self.assertEqual(summary["since_state_change"]["farm_views"], 0)
 
 
 if __name__ == "__main__":
