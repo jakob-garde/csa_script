@@ -168,6 +168,9 @@ class Store:
         self._eff_cache: tuple[dict, dict, dict, EffectiveWeek] | None = None
 
     def _read_json_cached_unlocked(self, path: Path) -> dict | None:
+        # Returned dicts are shared cache entries (and back the shared
+        # EffectiveWeek handed to all request threads). Treat them as read-only:
+        # copy before modifying, then persist via _write_json_cached_unlocked.
         try:
             st = path.stat()
         except OSError:
@@ -558,7 +561,11 @@ def _find_base_order(week: dict, group_slug: str, family_slug: str, item_name: s
 
 
 class EffectiveWeek:
-    """Computed view combining immutable sheet snapshot, member edits, and farm edits."""
+    """Computed view combining immutable sheet snapshot, member edits, and farm edits.
+
+    Instances are cached by Store and shared across request threads: never mutate
+    an instance or the week/edits dicts it holds.
+    """
 
     def __init__(self, week: dict, edits: dict, member_edits: dict | None = None):
         self.week = week

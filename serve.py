@@ -284,15 +284,20 @@ class Handler(BaseHTTPRequestHandler):
         cookie = f"{cookie_name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
         self._redirect(redirect_to, [("Set-Cookie", cookie)])
 
-    def _run_pull(self, mode: str) -> tuple[bool, str]:
+    def _run_pull(self, mode: str) -> tuple[str, str]:
+        """Run the configured pull. Returns (status, message).
+
+        status is "ok", "skipped" (not configured / already running; message is
+        user-ready), or "error" (the pull raised; message is the bare exception text).
+        """
         if self.config.pull_fn is None:
-            return False, "Pull is not configured."
+            return "skipped", "Pull is not configured."
         if not self.config.pull_lock.acquire(blocking=False):
-            return False, "A pull is already running."
+            return "skipped", "A pull is already running."
         try:
-            return True, str(_call_pull_fn(self.config.pull_fn, mode))
+            return "ok", str(_call_pull_fn(self.config.pull_fn, mode))
         except Exception as exc:
-            return False, str(exc)
+            return "error", str(exc)
         finally:
             self.config.pull_lock.release()
 
@@ -609,10 +614,11 @@ class Handler(BaseHTTPRequestHandler):
 
         notes = []
         if sync_mode in ("new_week", "merge"):
-            ok, msg = self._run_pull(sync_mode)
-            if not ok:
-                prefix = "" if msg in ("Pull is not configured.", "A pull is already running.") else "Sync failed (state unchanged): "
-                self._redirect("/farm/?msg=" + quote(f"{prefix}{msg}"))
+            status, msg = self._run_pull(sync_mode)
+            if status != "ok":
+                if status == "error":
+                    msg = f"Sync failed (state unchanged): {msg}"
+                self._redirect("/farm/?msg=" + quote(msg))
                 return
             notes.append(msg)
 
@@ -659,8 +665,8 @@ class Handler(BaseHTTPRequestHandler):
         mode = form.get("mode", "new_week").strip()
         if mode not in ("new_week", "merge"):
             mode = "new_week"
-        ok, msg = self._run_pull(mode)
-        if not ok and msg not in ("Pull is not configured.", "A pull is already running."):
+        status, msg = self._run_pull(mode)
+        if status == "error":
             msg = f"Pull failed: {msg}"
         self._redirect("/farm/?msg=" + quote(msg))
 
