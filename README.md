@@ -67,6 +67,12 @@ Prints only when the public IP changes or the server stops answering. First run 
 python3 tools/check.py --accept
 ```
 
+## Contributing & Deployment
+
+- Anyone with repo access pushes directly; run the tests first.
+- Pushing does not deploy - Jakob handles that. Let him know when a change is ready.
+- `current_gscode/` holds the original Google Apps Script this app is based on (sheet parsing, member presentation, and the old printout generators).
+
 ## Tests
 
 ```bash
