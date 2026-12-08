@@ -24,8 +24,8 @@ Volunteers maintain this system; agents are treated as community collaborators f
 ## Code Map
 
 - `csa/read.py`, `csa/model.py`, `csa/bands.py` — Parse `.xlsx` exports and split the 4 signalling-header sections.
-- `csa/store.py` — Three-layer `data/week.json` + `data/member_edits.json` + `data/edits.json` store, `data/state.json` lifecycle/messages, `data/events.jsonl` anonymized analytics, archiving, `GroupTotal`/`Total`, and printout data.
-- `csa/views.py` — Responsive HTML views (unified `/` member page, `/farm/` dashboard & live editors, 3 `@media print` sheets).
+- `csa/store.py` — Three-layer `data/week.json` + `data/member_edits.json` + `data/edits.json` store (with mtime-checked in-memory caching and O(1) item lookup), `data/state.json` lifecycle/messages, `data/events.jsonl` anonymized analytics, archiving, `GroupTotal`/`Total`, and printout data.
+- `csa/views/` — Responsive HTML views split into `common.py` (CSS/shells/nav/helpers), `member.py` (unified `/` member page), `farm.py` (`/farm/` dashboard & live editors), and `printouts.py` (3 `@media print` sheets).
 - `serve.py` — Dynamic `ThreadingHTTPServer`, `HttpOnly` signed cookie auth, `csa_pref` / `csa_vid` cookies, `/api/order`, `/farm/api/edit`, `/farm/state`, `/farm/messages`, `/farm/refresh`.
 - `tools/` — `pull.py` (reads `CSA_SHEET_URL` / `CSA_SHEET_FILE` / `DEFAULT_SHEET`), `csa.service`, `check.py`, `refresh.py`.
 - `generate.py`, `csa/html.py`, `csa/pages.py`, `csa/picking.py` — Legacy static PoC generator (kept for reference/tests).
@@ -35,7 +35,6 @@ Volunteers maintain this system; agents are treated as community collaborators f
 
 - **Pi mounting & cold room**: How should we physically mount the Pi, and can it reliably run if the room drops below 0 °C (condensation, SD card/power supply ratings)?
 - **Throughput & capacity**: How many concurrent requests can the current `ThreadingHTTPServer` setup on a Pi handle comfortably?
-- **In-memory caching**: Does the server currently cache `week.json` / `edits.json` in memory, or re-read from disk on every request?
 - **Porting / efficiency**: If needed later, how cleanly can this setup be ported to a more efficient runtime/server (e.g., WSGI/ASGI, reverse proxy, or static/cached reads)?
 - **Future polish**: Tightening member visibility (hiding group totals / other families if desired), HTTPS + `marcellosfarm.se` subdomain via Loopia DNS.
 
@@ -45,6 +44,5 @@ Volunteers maintain this system; agents are treated as community collaborators f
 - **Deferred — Meat Breakdown testing**: Validate the Meat Breakdown printout against a dev version of the source sheet with richer meat order data.
 - **Pending feedback**: Additional minor UX tweaks to be collected after testing the new state machine and `/` member navigation on the Pi.
 - **Complexity watch**:
-  - `csa/views.py` (~1,550 lines): Split into `views_member.py`, `views_farm.py`, `views_print.py` + shared shell/CSS if more UI is added.
-  - `csa/store.py` (~880 lines): Split `events.jsonl` analytics into its own module if filtering/charts grow.
+  - `csa/store.py` (~900 lines): Split `events.jsonl` analytics into its own module if filtering/charts grow.
   - Legacy static PoC (`generate.py`, `csa/html.py`, `csa/pages.py`, `csa/picking.py`): Remove once static generation is no longer needed.

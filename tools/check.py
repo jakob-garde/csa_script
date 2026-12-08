@@ -4,7 +4,7 @@ Run once a day from cron. Prints nothing when the saved address still matches
 and the pages answer, so cron mail stays empty. Prints when something is off,
 and keeps saying so each day until the address is accepted or the pages answer.
 
-    15 7 * * * python3 /path/to/csa_script_tools/check.py
+    15 7 * * * python3 /path/to/csa_script/tools/check.py
 
 The first run records the address it sees. After a real change, run
 ``python3 check.py --accept`` once the new address is the one members should use.

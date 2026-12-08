@@ -1,14 +1,16 @@
 [Unit]
-Description=CSA pages
+Description=Marcello's Farm CSA server
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-# The account that owns the checkout, and the directory that contains serve.py and out/.
+# The account that owns the checkout, and the directory that contains serve.py and data/.
 User=<user>
 WorkingDirectory=<path-to>/csa_script
 ExecStart=<path-to>/csa_script/venv/bin/python3 serve.py
-Environment=CSA_REFRESH_PASSFILE=<home-dir>/.local/state/csa-refresh-pass
+Environment=CSA_MEMBER_PASSFILE=<home-dir>/.local/state/csa-member-pass
+Environment=CSA_FARM_PASSFILE=<home-dir>/.local/state/csa-farm-pass
+Environment=CSA_SHEET_FILE=<home-dir>/.local/state/csa-sheet-url
 Restart=on-failure
 RestartSec=2
 

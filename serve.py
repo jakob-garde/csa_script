@@ -24,9 +24,9 @@ import secrets
 import subprocess
 import sys
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
-from http.cookies import SimpleCookie
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
@@ -60,11 +60,7 @@ class AppConfig:
     member_password: str
     farm_password: str
     pull_fn: callable | None = None
-    pull_lock: threading.Lock = None
-
-    def __post_init__(self):
-        if self.pull_lock is None:
-            self.pull_lock = threading.Lock()
+    pull_lock: threading.Lock = field(default_factory=threading.Lock)
 
 
 def passphrase_ok(given: str, expected: str) -> bool:
@@ -155,7 +151,10 @@ class Handler(BaseHTTPRequestHandler):
         c = SimpleCookie()
         raw = self.headers.get("Cookie", "")
         if raw:
-            c.load(raw)
+            try:
+                c.load(raw)
+            except CookieError:
+                pass
         return c
 
     def _is_farm(self) -> bool:
@@ -250,6 +249,53 @@ class Handler(BaseHTTPRequestHandler):
         parsed = parse_qs(raw, keep_blank_values=True)
         return {k: v[0] for k, v in parsed.items()}
 
+    def _read_json_body(self) -> dict | None:
+        raw = self._read_body()
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            self._send_json(400, {"error": "Invalid JSON"})
+            return None
+        if not isinstance(payload, dict):
+            self._send_json(400, {"error": "JSON object required"})
+            return None
+        return payload
+
+    def _handle_login(
+        self,
+        role: str,
+        cookie_name: str,
+        expected_password: str,
+        action: str,
+        title: str,
+        subtitle: str,
+        default_next: str,
+    ) -> None:
+        form = self._read_form()
+        nxt = _safe_next(form.get("next", default_next), default_next)
+        if passphrase_ok(form.get("password", ""), expected_password):
+            tok = _cookie_token(role, expected_password)
+            cookie = f"{cookie_name}={tok}; Path=/; HttpOnly; SameSite=Lax"
+            self._redirect(nxt, [("Set-Cookie", cookie)])
+        else:
+            self._send_html(403, render_login(action, title, subtitle, error="Fel lösenord.", next_path=nxt))
+
+    def _handle_logout(self, cookie_name: str, redirect_to: str) -> None:
+        cookie = f"{cookie_name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
+        self._redirect(redirect_to, [("Set-Cookie", cookie)])
+
+    def _run_pull(self, mode: str) -> tuple[bool, str]:
+        if self.config.pull_fn is None:
+            return False, "Pull is not configured."
+        if not self.config.pull_lock.acquire(blocking=False):
+            return False, "A pull is already running."
+        try:
+            return True, str(_call_pull_fn(self.config.pull_fn, mode))
+        except Exception as exc:
+            return False, str(exc)
+        finally:
+            self.config.pull_lock.release()
+
     # ---------- Routing ----------
 
     def do_GET(self):
@@ -286,41 +332,19 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path
 
         if path == "/login":
-            form = self._read_form()
-            nxt = _safe_next(form.get("next", "/"), "/")
-            if passphrase_ok(form.get("password", ""), self.config.member_password):
-                tok = _cookie_token("member", self.config.member_password)
-                cookie = f"{MEMBER_COOKIE}={tok}; Path=/; HttpOnly; SameSite=Lax"
-                self._redirect(nxt, [("Set-Cookie", cookie)])
-            else:
-                self._send_html(
-                    403,
-                    render_login("/login", "Marcello's Farm CSA", "Member login", error="Fel lösenord.", next_path=nxt),
-                )
+            self._handle_login("member", MEMBER_COOKIE, self.config.member_password, "/login", "Marcello's Farm CSA", "Member login", "/")
             return
 
         if path == "/logout":
-            cookie = f"{MEMBER_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
-            self._redirect("/login", [("Set-Cookie", cookie)])
+            self._handle_logout(MEMBER_COOKIE, "/login")
             return
 
         if path == "/farm/login":
-            form = self._read_form()
-            nxt = _safe_next(form.get("next", "/farm/"), "/farm/")
-            if passphrase_ok(form.get("password", ""), self.config.farm_password):
-                tok = _cookie_token("farm", self.config.farm_password)
-                cookie = f"{FARM_COOKIE}={tok}; Path=/; HttpOnly; SameSite=Lax"
-                self._redirect(nxt, [("Set-Cookie", cookie)])
-            else:
-                self._send_html(
-                    403,
-                    render_login("/farm/login", "Farm Dashboard", "Farm admin login", error="Fel lösenord.", next_path=nxt),
-                )
+            self._handle_login("farm", FARM_COOKIE, self.config.farm_password, "/farm/login", "Farm Dashboard", "Farm admin login", "/farm/")
             return
 
         if path == "/farm/logout":
-            cookie = f"{FARM_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
-            self._redirect("/farm/login", [("Set-Cookie", cookie)])
+            self._handle_logout(FARM_COOKIE, "/farm/login")
             return
 
         if path == "/api/order":
@@ -458,11 +482,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(403, {"error": "Ordering is currently closed"})
             return
 
-        raw = self._read_body()
-        try:
-            payload = json.loads(raw.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
-            self._send_json(400, {"error": "Invalid JSON"})
+        payload = self._read_json_body()
+        if payload is None:
             return
 
         group = payload.get("group", "")
@@ -588,19 +609,12 @@ class Handler(BaseHTTPRequestHandler):
 
         notes = []
         if sync_mode in ("new_week", "merge"):
-            if self.config.pull_fn is None:
-                self._redirect("/farm/?msg=" + quote("Pull is not configured."))
+            ok, msg = self._run_pull(sync_mode)
+            if not ok:
+                prefix = "" if msg in ("Pull is not configured.", "A pull is already running.") else "Sync failed (state unchanged): "
+                self._redirect("/farm/?msg=" + quote(f"{prefix}{msg}"))
                 return
-            if not self.config.pull_lock.acquire(blocking=False):
-                self._redirect("/farm/?msg=" + quote("A pull is already running."))
-                return
-            try:
-                notes.append(str(_call_pull_fn(self.config.pull_fn, sync_mode)))
-            except Exception as exc:
-                self._redirect("/farm/?msg=" + quote(f"Sync failed (state unchanged): {exc}"))
-                return
-            finally:
-                self.config.pull_lock.release()
+            notes.append(msg)
 
         self.config.store.set_state(new_state)
         notes.append(f"State set to {new_state.capitalize()}.")
@@ -614,11 +628,8 @@ class Handler(BaseHTTPRequestHandler):
         self._redirect("/farm/?msg=" + quote("Messages saved."))
 
     def _handle_farm_api_edit(self):
-        raw = self._read_body()
-        try:
-            payload = json.loads(raw.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
-            self._send_json(400, {"error": "Invalid JSON"})
+        payload = self._read_json_body()
+        if payload is None:
             return
 
         group = payload.get("group", "")
@@ -644,23 +655,14 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(200, result)
 
     def _handle_farm_refresh(self):
-        if self.config.pull_fn is None:
-            self._redirect("/farm/?msg=" + quote("Pull is not configured."))
-            return
         form = self._read_form()
         mode = form.get("mode", "new_week").strip()
         if mode not in ("new_week", "merge"):
             mode = "new_week"
-        if not self.config.pull_lock.acquire(blocking=False):
-            self._redirect("/farm/?msg=" + quote("A pull is already running."))
-            return
-        try:
-            msg = _call_pull_fn(self.config.pull_fn, mode)
-        except Exception as exc:
-            msg = f"Pull failed: {exc}"
-        finally:
-            self.config.pull_lock.release()
-        self._redirect("/farm/?msg=" + quote(str(msg)))
+        ok, msg = self._run_pull(mode)
+        if not ok and msg not in ("Pull is not configured.", "A pull is already running."):
+            msg = f"Pull failed: {msg}"
+        self._redirect("/farm/?msg=" + quote(msg))
 
 
 def serve(config: AppConfig, port: int = 8080, host: str = "0.0.0.0") -> ThreadingHTTPServer:

@@ -164,6 +164,49 @@ class Store:
         self.events_path = self.data_dir / "events.jsonl"
         self.archive_dir = self.data_dir / "archive"
         self._lock = threading.Lock()
+        self._json_cache: dict[Path, tuple[tuple[int, int], dict]] = {}
+        self._eff_cache: tuple[dict, dict, dict, EffectiveWeek] | None = None
+
+    def _read_json_cached_unlocked(self, path: Path) -> dict | None:
+        try:
+            st = path.stat()
+        except OSError:
+            self._json_cache.pop(path, None)
+            return None
+        sig = (st.st_mtime_ns, st.st_size)
+        cached = self._json_cache.get(path)
+        if cached is not None and cached[0] == sig:
+            return cached[1]
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self._json_cache[path] = (sig, data)
+        return data
+
+    def _write_json_cached_unlocked(self, path: Path, data: dict) -> None:
+        _atomic_write_json(path, data)
+        st = path.stat()
+        self._json_cache[path] = ((st.st_mtime_ns, st.st_size), data)
+
+    def _load_layers_unlocked(self) -> tuple[dict | None, dict, dict]:
+        week = self._read_json_cached_unlocked(self.week_path)
+        if week is None:
+            return None, {}, {}
+        member_doc = self._read_json_cached_unlocked(self.member_edits_path)
+        member_edits = member_doc.get("edits", {}) if member_doc else {}
+        edits_doc = self._read_json_cached_unlocked(self.edits_path)
+        edits = edits_doc.get("edits", {}) if edits_doc else {}
+        return week, edits, member_edits
+
+    def _effective_unlocked(self, week: dict, edits: dict, member_edits: dict) -> EffectiveWeek:
+        if (
+            self._eff_cache is not None
+            and self._eff_cache[0] is week
+            and self._eff_cache[1] is edits
+            and self._eff_cache[2] is member_edits
+        ):
+            return self._eff_cache[3]
+        eff = EffectiveWeek(week, edits, member_edits)
+        self._eff_cache = (week, edits, member_edits, eff)
+        return eff
 
     def has_week(self) -> bool:
         return self.week_path.is_file()
@@ -185,11 +228,11 @@ class Store:
 
     def _load_state_unlocked(self) -> dict:
         base = self._default_state()
-        if not self.state_path.is_file():
-            return base
         try:
-            raw = json.loads(self.state_path.read_text(encoding="utf-8"))
+            raw = self._read_json_cached_unlocked(self.state_path)
         except (ValueError, OSError):
+            return base
+        if not raw:
             return base
         if raw.get("state") in APP_STATES:
             base["state"] = raw["state"]
@@ -209,7 +252,7 @@ class Store:
             ts = _now_iso()
             doc["state"] = new_state
             doc["state_changed_at"] = ts
-            _atomic_write_json(self.state_path, doc)
+            self._write_json_cached_unlocked(self.state_path, doc)
             self._append_event_unlocked({
                 "ts": ts,
                 "type": "state_change",
@@ -223,7 +266,7 @@ class Store:
             doc = self._load_state_unlocked()
             doc["waiting_message"] = str(waiting_message)
             doc["open_message"] = str(open_message)
-            _atomic_write_json(self.state_path, doc)
+            self._write_json_cached_unlocked(self.state_path, doc)
             return doc
 
     # ---------- Lightweight Anonymized Analytics ----------
@@ -337,27 +380,17 @@ class Store:
                     shutil.copy2(self.member_edits_path, dest / "member_edits.json")
                 if self.edits_path.is_file():
                     shutil.copy2(self.edits_path, dest / "edits.json")
-            _atomic_write_json(self.week_path, data)
+            self._write_json_cached_unlocked(self.week_path, data)
             if clear_member_edits or not self.member_edits_path.is_file():
-                _atomic_write_json(self.member_edits_path, {"version": 1, "edits": {}})
+                self._write_json_cached_unlocked(self.member_edits_path, {"version": 1, "edits": {}})
             if clear_farm_edits or not self.edits_path.is_file():
-                _atomic_write_json(self.edits_path, {"version": 1, "edits": {}})
+                self._write_json_cached_unlocked(self.edits_path, {"version": 1, "edits": {}})
+            self._eff_cache = None
         return data
 
     def load_raw(self) -> tuple[dict | None, dict, dict]:
         with self._lock:
-            if not self.week_path.is_file():
-                return None, {}, {}
-            week = json.loads(self.week_path.read_text(encoding="utf-8"))
-            member_edits = {}
-            if self.member_edits_path.is_file():
-                raw = json.loads(self.member_edits_path.read_text(encoding="utf-8"))
-                member_edits = raw.get("edits", {})
-            edits = {}
-            if self.edits_path.is_file():
-                raw = json.loads(self.edits_path.read_text(encoding="utf-8"))
-                edits = raw.get("edits", {})
-            return week, edits, member_edits
+            return self._load_layers_unlocked()
 
     def set_member_edit(
         self,
@@ -369,21 +402,15 @@ class Store:
     ) -> dict:
         """Record a member's order/note change in member_edits.json without mutating week.json."""
         with self._lock:
-            if not self.week_path.is_file():
+            week, farm_edits, existing_member_edits = self._load_layers_unlocked()
+            if week is None:
                 raise ValueError("No week loaded")
-            week = json.loads(self.week_path.read_text(encoding="utf-8"))
-            member_doc = {"version": 1, "edits": {}}
-            if self.member_edits_path.is_file():
-                member_doc = json.loads(self.member_edits_path.read_text(encoding="utf-8"))
-            member_edits = member_doc.setdefault("edits", {})
-            farm_edits = {}
-            if self.edits_path.is_file():
-                farm_edits = json.loads(self.edits_path.read_text(encoding="utf-8")).get("edits", {})
 
             sheet_order = _find_base_order(week, group_slug, family_slug, item_name)
             if sheet_order is None:
                 raise KeyError("Unknown group, family, or item")
 
+            member_edits = dict(existing_member_edits)
             sheet_amt = sheet_order["amount"]
             sheet_note = sheet_order["note"]
             key = edit_key(group_slug, family_slug, item_name)
@@ -407,8 +434,8 @@ class Store:
                     "updated_at": _now_str(),
                 }
 
-            _atomic_write_json(self.member_edits_path, member_doc)
-            view = EffectiveWeek(week, farm_edits, member_edits)
+            self._write_json_cached_unlocked(self.member_edits_path, {"version": 1, "edits": member_edits})
+            view = self._effective_unlocked(week, farm_edits, member_edits)
             g_tot, g_base = view.group_item_totals(group_slug, item_name)
             a_tot, a_base = view.all_item_totals(item_name)
             return {
@@ -424,6 +451,73 @@ class Store:
                 "member_edit_count": len(member_edits),
             }
 
+    def _apply_farm_edit_unlocked(
+        self,
+        group_slug: str,
+        family_slug: str,
+        item_name: str,
+        amount: str | None,
+        note: str | None,
+        clear: bool = False,
+    ) -> dict:
+        week, existing_edits, member_edits = self._load_layers_unlocked()
+        if week is None:
+            raise ValueError("No week loaded")
+
+        sheet_order = _find_base_order(week, group_slug, family_slug, item_name)
+        if sheet_order is None:
+            raise KeyError("Unknown group, family, or item")
+
+        edits = dict(existing_edits)
+        key = edit_key(group_slug, family_slug, item_name)
+        med = member_edits.get(key)
+        base_amt = med["amount"] if med is not None else sheet_order["amount"]
+        base_note = med["note"] if med is not None else sheet_order["note"]
+        prev = edits.get(key)
+
+        if clear:
+            new_amt, new_note = base_amt, base_note
+        else:
+            new_amt = str(amount).strip()
+            if note is None:
+                new_note = prev["note"] if prev is not None else base_note
+            else:
+                new_note = str(note).strip()
+
+        if new_amt == base_amt and new_note == base_note:
+            edits.pop(key, None)
+            edited = False
+        else:
+            edits[key] = {
+                "group": group_slug,
+                "family": family_slug,
+                "item": item_name,
+                "amount": new_amt,
+                "note": new_note,
+                "updated_at": _now_str(),
+            }
+            edited = True
+
+        self._write_json_cached_unlocked(self.edits_path, {"version": 1, "edits": edits})
+        view = self._effective_unlocked(week, edits, member_edits)
+        g_tot, g_base = view.group_item_totals(group_slug, item_name)
+        a_tot, a_base = view.all_item_totals(item_name)
+        return {
+            "group": group_slug,
+            "family": family_slug,
+            "item": item_name,
+            "base_amount": base_amt,
+            "amount": new_amt,
+            "base_note": base_note,
+            "note": new_note,
+            "edited": edited,
+            "group_total": fmt_total(g_tot),
+            "base_group_total": fmt_total(g_base),
+            "all_total": fmt_total(a_tot),
+            "base_all_total": fmt_total(a_base),
+            "edit_count": len(edits),
+        }
+
     def set_edit(
         self,
         group_slug: str,
@@ -433,89 +527,19 @@ class Store:
         note: str | None = None,
     ) -> dict:
         with self._lock:
-            if not self.week_path.is_file():
-                raise ValueError("No week loaded")
-            week = json.loads(self.week_path.read_text(encoding="utf-8"))
-            member_edits = {}
-            if self.member_edits_path.is_file():
-                member_edits = json.loads(self.member_edits_path.read_text(encoding="utf-8")).get("edits", {})
-            edits_doc = {"version": 1, "edits": {}}
-            if self.edits_path.is_file():
-                edits_doc = json.loads(self.edits_path.read_text(encoding="utf-8"))
-            edits = edits_doc.setdefault("edits", {})
-
-            sheet_order = _find_base_order(week, group_slug, family_slug, item_name)
-            if sheet_order is None:
-                raise KeyError("Unknown group, family, or item")
-
-            key = edit_key(group_slug, family_slug, item_name)
-            med = member_edits.get(key)
-            base_amt = med["amount"] if med is not None else sheet_order["amount"]
-            base_note = med["note"] if med is not None else sheet_order["note"]
-            prev = edits.get(key)
-
-            new_amt = str(amount).strip()
-            if note is None:
-                new_note = prev["note"] if prev is not None else base_note
-            else:
-                new_note = str(note).strip()
-
-            if new_amt == base_amt and new_note == base_note:
-                edits.pop(key, None)
-                edited = False
-            else:
-                edits[key] = {
-                    "group": group_slug,
-                    "family": family_slug,
-                    "item": item_name,
-                    "amount": new_amt,
-                    "note": new_note,
-                    "updated_at": _now_str(),
-                }
-                edited = True
-
-            _atomic_write_json(self.edits_path, edits_doc)
-            view = EffectiveWeek(week, edits, member_edits)
-            g_tot, g_base = view.group_item_totals(group_slug, item_name)
-            a_tot, a_base = view.all_item_totals(item_name)
-            return {
-                "group": group_slug,
-                "family": family_slug,
-                "item": item_name,
-                "base_amount": base_amt,
-                "amount": new_amt,
-                "base_note": base_note,
-                "note": new_note,
-                "edited": edited,
-                "group_total": fmt_total(g_tot),
-                "base_group_total": fmt_total(g_base),
-                "all_total": fmt_total(a_tot),
-                "base_all_total": fmt_total(a_base),
-                "edit_count": len(edits),
-            }
+            return self._apply_farm_edit_unlocked(group_slug, family_slug, item_name, amount, note, clear=False)
 
     def clear_edit(self, group_slug: str, family_slug: str, item_name: str) -> dict:
         with self._lock:
-            if not self.week_path.is_file():
-                raise ValueError("No week loaded")
-            week = json.loads(self.week_path.read_text(encoding="utf-8"))
-            member_edits = {}
-            if self.member_edits_path.is_file():
-                member_edits = json.loads(self.member_edits_path.read_text(encoding="utf-8")).get("edits", {})
-            sheet_order = _find_base_order(week, group_slug, family_slug, item_name)
-            if sheet_order is None:
-                raise KeyError("Unknown group, family, or item")
-            key = edit_key(group_slug, family_slug, item_name)
-            med = member_edits.get(key)
-            base_amt = med["amount"] if med is not None else sheet_order["amount"]
-            base_note = med["note"] if med is not None else sheet_order["note"]
-        return self.set_edit(group_slug, family_slug, item_name, base_amt, base_note)
+            return self._apply_farm_edit_unlocked(group_slug, family_slug, item_name, None, None, clear=True)
 
     def effective(self) -> EffectiveWeek | None:
-        week, edits, member_edits = self.load_raw()
-        if week is None:
-            return None
-        return EffectiveWeek(week, edits, member_edits)
+        with self._lock:
+            week, edits, member_edits = self._load_layers_unlocked()
+            if week is None:
+                self._eff_cache = None
+                return None
+            return self._effective_unlocked(week, edits, member_edits)
 
 
 def _find_base_order(week: dict, group_slug: str, family_slug: str, item_name: str) -> dict | None:
@@ -547,6 +571,12 @@ class EffectiveWeek:
         self.member_edit_count = len(self.member_edits)
 
         self._group_by_slug = {g["slug"]: g for g in self.groups}
+        self._item_index: dict[tuple[str, str], dict] = {
+            (g["slug"], item["name"]): item
+            for g in self.groups
+            for sec in g["sections"]
+            for item in sec["items"]
+        }
         self._catalog = self._build_catalog()
         self._catalog_by_slug = {entry["slug"]: entry for entry in self._catalog}
         self._catalog_by_name = {entry["name"]: entry for entry in self._catalog}
@@ -603,11 +633,7 @@ class EffectiveWeek:
         }
 
     def _find_group_item(self, group: dict, item_name: str) -> dict | None:
-        for sec in group["sections"]:
-            for item in sec["items"]:
-                if item["name"] == item_name:
-                    return item
-        return None
+        return self._item_index.get((group["slug"], item_name))
 
     def group_item_totals(self, group_slug: str, item_name: str) -> tuple[float, float]:
         group = self._group_by_slug.get(group_slug)

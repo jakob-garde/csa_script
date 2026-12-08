@@ -193,6 +193,30 @@ class StoreTest(unittest.TestCase):
             self.assertEqual(summary["since_state_change"]["member_visitors"], 1)
             self.assertEqual(summary["since_state_change"]["farm_views"], 0)
 
+    def test_effective_cache_reuses_instance_and_invalidates_on_change(self):
+        with TemporaryDirectory() as tmp:
+            xlsx = Path(tmp) / "week.xlsx"
+            _make_workbook(xlsx)
+            store = Store(Path(tmp) / "data")
+            store.import_xlsx(xlsx)
+
+            eff1 = store.effective()
+            eff2 = store.effective()
+            self.assertIs(eff1, eff2)
+
+            # In-process write invalidates cache and leaves prior snapshot untouched
+            store.set_edit("group_annica", "andreas", "Morot", "9")
+            eff3 = store.effective()
+            self.assertIsNot(eff1, eff3)
+            self.assertEqual(eff1.edit_count, 0)
+            self.assertEqual(eff3.edit_count, 1)
+
+            # External file modification invalidates cache via mtime/size check
+            store.edits_path.write_text('{"version": 1, "edits": {}}\n', encoding="utf-8")
+            eff4 = store.effective()
+            self.assertIsNot(eff3, eff4)
+            self.assertEqual(eff4.edit_count, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

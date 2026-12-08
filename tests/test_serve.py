@@ -312,6 +312,22 @@ class PrototypeServerTest(unittest.TestCase):
         self.assertIn(b"Since [locked]", dash_body)
         self.assertIn(b"All-time views", dash_body)
 
+    def test_malformed_cookie_and_non_object_json_handled_cleanly(self):
+        # Malformed Cookie header should redirect to /login instead of 500
+        status, hdrs, _ = self._req("GET", "/", headers={"Cookie": "bad[cookie=1; =broken"})
+        self.assertEqual(status, 303)
+        self.assertTrue(hdrs["Location"].startswith("/login"))
+
+        _, farm_cookie, _ = self._login("/farm/login", "bonde")
+        status, _, body = self._req(
+            "POST",
+            "/farm/api/edit",
+            body=b"[]",
+            headers={"Cookie": farm_cookie, "Content-Type": "application/json"},
+        )
+        self.assertEqual(status, 400)
+        self.assertIn(b"JSON object required", body)
+
 
 if __name__ == "__main__":
     unittest.main()

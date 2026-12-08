@@ -54,7 +54,7 @@ def split_sections(items):
 
     Returns a list of dicts:
         {"key": str, "label": str, "items": list[Item], "notices": list[str]}
-    Rows before the first signalling header default to ("veggies", "Veggies").
+    Rows before the first signalling header default to ("veggies", "Grönsaker").
     Empty-data rows inside a section (not themselves a known signalling header)
     are collected as section notices rather than orderable items.
     """
