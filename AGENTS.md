@@ -21,6 +21,32 @@ Volunteers maintain this system; agents are treated as community collaborators f
 - **Users**: Devs (full access), Farm Admins (`/farm/`, server-side password via `CSA_FARM_PASSFILE` / `CSA_REFRESH_PASSFILE`), Members (server-side password via `CSA_MEMBER_PASSFILE`, dev default `tomat`).
 - **Language**: User-facing category/week labels are Swedish (`Grönsaker`, `Mejeri`, `Kött`, `Små Plantor`, `Denna Vecka`); app chrome, `/farm/` dashboard, and printouts stay English for non-Swedish-speaking farm workers.
 
+## Working Rules for Agents
+
+Treat changes as either **atomic** or **architectural**:
+
+- **Atomic changes (default)**: Scoped fixes, UI/copy tweaks, or localized features (can bundle a few small related edits in one go, as long as they stay within the existing architecture). Proceed directly through the loop:
+  1. Make the atomic change.
+  2. Run automated tests: `venv/bin/python3 -m unittest discover -s tests -t . -v`
+  3. Help the human verify in a local browser (`venv/bin/python3 serve.py`) by listing the 2–4 concrete things to click and check.
+- **Architectural changes**: Changes to app structure, routes, data files/formats, auth, or dependencies. Welcome when the situation calls for it — just call it out explicitly and align with the human before making the change. If an architectural idea or surprising issue comes up incidentally during an atomic task, log it in `AGENT_NOTES.md` for later review instead of folding it in on the fly.
+
+## Commands
+
+- **Run tests**: `venv/bin/python3 -m unittest discover -s tests -t . -v`
+- **Run locally**: `venv/bin/python3 serve.py` (member pw: `tomat`, farm pw: `farm`, port `8080`)
+- **Pull Google Sheet**: `venv/bin/python3 tools/pull.py` (reads `CSA_SHEET_URL` / `CSA_SHEET_FILE`)
+
+## Quick Human Browser Checklist
+
+Useful flows to test locally at `http://127.0.0.1:8080` after a change (pick the ones relevant to your edit):
+
+1. **Member login & picker (`/`)**: Log in (`tomat`), pick a Group → Family, reload `/` to confirm the selection is remembered, and check **Grupptotaler**.
+2. **Lifecycle states (`/farm/`)**: Log in (`farm`), switch **Waiting → Open → Locked** (choose "without syncing" locally if no sheet URL is configured) and verify `/` shows the waiting message, editable inputs when Open, and read-only + `"Visa alla"` toggle when Locked.
+3. **Member ordering (while Open)**: Edit a quantity and note on `/`, reload the page, and confirm the values persisted.
+4. **Farm post-lock edits (`/farm/`)**: Open an item via **By Item**, **By Group**, or **All Items**, change a family's amount/note, confirm `GroupTotal` and `Total` update live, then check `/` to see the struck-through base value + new value.
+5. **Printouts (`/farm/`)**: Open **Picking List**, **Group Totals**, and **Meat Breakdown** and check print preview.
+
 ## Code Map
 
 - `csa/read.py`, `csa/model.py`, `csa/bands.py` — Parse `.xlsx` exports and split the 4 signalling-header sections.
