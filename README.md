@@ -77,6 +77,3 @@ venv/bin/python3 -m unittest discover -s tests -t . -v
 
 Planned: a subdomain of `marcellosfarm.se` in Loopia's DNS editor (one A record, TTL 300; leave the apex `marcellosfarm.se` record untouched).
 
-## Legacy Static Generator
-
-`generate.py` and `tools/refresh.py` remain in the repo as the original static-HTML PoC (`out/`), kept for reference and existing structure tests.
